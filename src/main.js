@@ -45,7 +45,7 @@ const formateadorHora = new Intl.DateTimeFormat('es', {
   hour12: false,
 });
 
-const hora = () => formateadorHora.format(new Date());
+const hora = (instante = Date.now()) => formateadorHora.format(instante);
 
 function setEstado(valor, texto) {
   estado.dataset.estado = valor;
@@ -98,8 +98,9 @@ function construirUrl({ protocol, host, port, path }) {
   return `${protocol}://${autoridad}${path}`;
 }
 
-function parsearPayload(buffer) {
-  const texto = buffer.toString('utf8').trim();
+function parsearPayload(mensaje) {
+  const texto = mensaje.trim();
+  if (texto === '') return null;
 
   try {
     const json = JSON.parse(texto);
@@ -133,37 +134,45 @@ const grafica = new Chart(canvas, {
   },
 });
 
-function agregarPunto(datos) {
-  const numericos = Object.entries(datos).filter(
+function agregarPunto(topico, datos) {
+  const { sensor_id: sensorId, timestamp, ...mediciones } = datos;
+  const numericos = Object.entries(mediciones).filter(
     ([, valor]) => typeof valor === 'number' && Number.isFinite(valor),
   );
   if (numericos.length === 0) return false;
 
-  grafica.data.labels.push(hora());
+  const sensor = typeof sensorId === 'string' ? sensorId : '';
+  const origen = sensor ? `${topico} · ${sensor}` : topico;
+  const instante = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
+  const indice = grafica.data.labels.length;
+  grafica.data.labels.push(Number.isFinite(instante) ? hora(instante) : hora());
+
+  // Cada mensaje avanza todas las series, incluso las que no traen medición.
+  for (const serie of grafica.data.datasets) serie.data.push(null);
 
   for (const [clave, valor] of numericos) {
-    let serie = grafica.data.datasets.find((dataset) => dataset.label === clave);
+    let serie = grafica.data.datasets.find(
+      (dataset) => dataset.topico === topico && dataset.sensor === sensor && dataset.campo === clave,
+    );
 
     if (!serie) {
       serie = {
-        label: clave,
-        data: new Array(grafica.data.labels.length - 1).fill(null),
+        topico,
+        sensor,
+        campo: clave,
+        label: `${origen} · ${clave}`,
+        data: new Array(indice + 1).fill(null),
         borderColor: PALETA[grafica.data.datasets.length % PALETA.length],
         backgroundColor: 'transparent',
         borderWidth: 2,
-        pointRadius: 0,
+        pointRadius: 2,
         tension: 0.2,
         spanGaps: true,
       };
       grafica.data.datasets.push(serie);
     }
 
-    serie.data.push(valor);
-  }
-
-  // Las series ausentes en este mensaje avanzan con null para no desalinearse
-  for (const serie of grafica.data.datasets) {
-    if (!numericos.some(([clave]) => clave === serie.label)) serie.data.push(null);
+    serie.data[indice] = valor;
   }
 
   while (grafica.data.labels.length > MAX_PUNTOS) {
@@ -230,12 +239,12 @@ function conectar(evento) {
     const texto = payload.toString('utf8');
     log('msg', `${topico} → ${texto.length > 200 ? `${texto.slice(0, 200)}…` : texto}`);
 
-    const datos = parsearPayload(payload);
+    const datos = parsearPayload(texto);
     if (!datos) {
       log('warn', 'Payload no numérico ni JSON: no se grafica.');
       return;
     }
-    if (!agregarPunto(datos)) log('warn', 'El mensaje no contiene valores numéricos: no se grafica.');
+    if (!agregarPunto(topico, datos)) log('warn', 'El mensaje no contiene valores numéricos: no se grafica.');
   });
 
   nuevo.on('reconnect', () => {
