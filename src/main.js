@@ -33,7 +33,6 @@ const botonLimpiarConsola = document.querySelector('#limpiar-consola');
 // --- Estado interno ---------------------------------------------------------
 
 let cliente = null;
-let cerrando = false;
 const lineas = [];
 
 // --- Utilidades -------------------------------------------------------------
@@ -204,7 +203,6 @@ function conectar(evento) {
 
   const url = construirUrl(config);
 
-  cerrando = false;
   setEstado('espera', 'Conectando…');
   log('info', `Conectando a ${url} (cliente ${config.clientId})`);
   botonConectar.disabled = true;
@@ -259,11 +257,16 @@ function conectar(evento) {
 
   nuevo.on('error', (error) => {
     log('error', error.message);
-    if (!nuevo.connected) setEstado('off', 'Error');
+    if (nuevo.connected) return;
+
+    // Un código numérico indica que el broker rechazó la conexión (CONNACK):
+    // mqtt.js no reintenta en ese caso, así que se libera el cliente.
+    if (typeof error.code === 'number') cerrarCliente('Conexión rechazada');
+    else setEstado('off', 'Error');
   });
 
   nuevo.on('close', () => {
-    if (cerrando) return;
+    if (cliente !== nuevo) return; // cliente ya descartado
     setEstado('espera', 'Reconectando…');
   });
 }
@@ -271,12 +274,16 @@ function conectar(evento) {
 function desconectar() {
   if (!cliente) return;
 
-  cerrando = true;
   log('info', 'Desconectando…');
-  cliente.end(true);
-  cliente = null;
+  cerrarCliente('Desconectado');
+}
 
-  setEstado('off', 'Desconectado');
+function cerrarCliente(textoEstado) {
+  const anterior = cliente;
+  cliente = null;
+  anterior?.end(true);
+
+  setEstado('off', textoEstado);
   botonConectar.disabled = false;
   botonDesconectar.disabled = true;
 }
