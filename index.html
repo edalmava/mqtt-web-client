@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cliente Web MQTT</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Cliente Web MQTT</h1>
+      <output id="estado" data-estado="off">Desconectado</output>
+    </header>
+
+    <main>
+      <form id="formulario">
+        <label>Protocolo
+          <select name="protocol">
+            <option value="wss">wss (cifrado)</option>
+            <option value="ws">ws</option>
+          </select>
+        </label>
+        <label>Servidor <input name="host" required placeholder="broker.midominio.com" /></label>
+        <label>Puerto <input name="port" type="number" min="1" max="65535" value="443" required /></label>
+        <label>Ruta <input name="path" value="/mqtt" /></label>
+        <label>Usuario <input name="username" autocomplete="username" /></label>
+        <label>Contraseña <input name="password" type="password" autocomplete="current-password" /></label>
+        <label>Client ID <input name="clientId" placeholder="(automático)" /></label>
+        <label>Tópico <input name="topic" required placeholder="demo/sensores" /></label>
+        <label>QoS
+          <select name="qos">
+            <option>0</option>
+            <option>1</option>
+            <option>2</option>
+          </select>
+        </label>
+        <div class="botones">
+          <button id="conectar" type="submit">Conectar</button>
+          <button id="desconectar" type="button" disabled>Desconectar</button>
+        </div>
+      </form>
+
+      <section>
+        <div class="titulo">
+          <h2>Gráfica</h2>
+          <button id="limpiar-grafica" type="button">Limpiar</button>
+        </div>
+        <div id="contenedor-grafica"><canvas id="grafica"></canvas></div>
+      </section>
+
+      <section>
+        <div class="titulo">
+          <h2>Consola</h2>
+          <label class="en-linea"><input id="autoscroll" type="checkbox" checked /> Autoscroll</label>
+          <button id="limpiar-consola" type="button">Limpiar</button>
+        </div>
+        <pre id="consola" tabindex="0"></pre>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

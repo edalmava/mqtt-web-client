@@ -1,0 +1,285 @@
+import mqtt from 'mqtt';
+import {
+  Chart,
+  LineController,
+  LineElement,
+  PointElement,
+  LinearScale,
+  CategoryScale,
+  Tooltip,
+  Legend,
+} from 'chart.js';
+
+Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip, Legend);
+
+// --- Constantes -------------------------------------------------------------
+
+const MAX_PUNTOS = 60;
+const MAX_LINEAS = 500;
+const PALETA = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
+
+// --- Referencias del DOM ----------------------------------------------------
+
+const formulario = document.querySelector('#formulario');
+const estado = document.querySelector('#estado');
+const botonConectar = document.querySelector('#conectar');
+const botonDesconectar = document.querySelector('#desconectar');
+const canvas = document.querySelector('#grafica');
+const botonLimpiarGrafica = document.querySelector('#limpiar-grafica');
+const consola = document.querySelector('#consola');
+const autoscroll = document.querySelector('#autoscroll');
+const botonLimpiarConsola = document.querySelector('#limpiar-consola');
+
+// --- Estado interno ---------------------------------------------------------
+
+let cliente = null;
+let cerrando = false;
+const lineas = [];
+
+// --- Utilidades -------------------------------------------------------------
+
+const formateadorHora = new Intl.DateTimeFormat('es', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+const hora = () => formateadorHora.format(new Date());
+
+function setEstado(valor, texto) {
+  estado.dataset.estado = valor;
+  estado.textContent = texto;
+}
+
+function log(tipo, mensaje) {
+  lineas.push(`${hora()} [${tipo}] ${mensaje}`);
+  if (lineas.length > MAX_LINEAS) lineas.splice(0, lineas.length - MAX_LINEAS);
+  consola.textContent = lineas.join('\n');
+  if (autoscroll.checked) consola.scrollTop = consola.scrollHeight;
+}
+
+function limpiarConsola() {
+  lineas.length = 0;
+  consola.textContent = '';
+}
+
+// --- Configuración ----------------------------------------------------------
+
+function leerConfig() {
+  const datos = new FormData(formulario);
+  const texto = (clave) => String(datos.get(clave) ?? '').trim();
+
+  // Admite que el usuario pegue "wss://broker:8084/mqtt" en el campo Servidor
+  const host = texto('host')
+    .replace(/^wss?:\/\//i, '')
+    .split('/')[0]
+    .replace(/:\d+$/, '');
+
+  let ruta = texto('path') || '/';
+  if (!ruta.startsWith('/')) ruta = `/${ruta}`;
+
+  return {
+    protocol: datos.get('protocol') === 'ws' ? 'ws' : 'wss',
+    host,
+    port: texto('port'),
+    path: ruta,
+    username: texto('username'),
+    password: String(datos.get('password') ?? ''),
+    clientId: texto('clientId') || `web-${crypto.randomUUID().slice(0, 8)}`,
+    topic: texto('topic'),
+    qos: Number(datos.get('qos')) || 0,
+  };
+}
+
+function construirUrl({ protocol, host, port, path }) {
+  const puertoPorDefecto = protocol === 'wss' ? '443' : '80';
+  const autoridad = !port || port === puertoPorDefecto ? host : `${host}:${port}`;
+  return `${protocol}://${autoridad}${path}`;
+}
+
+function parsearPayload(buffer) {
+  const texto = buffer.toString('utf8').trim();
+
+  try {
+    const json = JSON.parse(texto);
+    if (json && typeof json === 'object') return json;
+    return { valor: json };
+  } catch {
+    // No es JSON: se intenta como número suelto
+  }
+
+  const numero = Number(texto);
+  return Number.isFinite(numero) ? { valor: numero } : null;
+}
+
+// --- Gráfica ----------------------------------------------------------------
+
+const grafica = new Chart(canvas, {
+  type: 'line',
+  data: { labels: [], datasets: [] },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+      y: { beginAtZero: false },
+    },
+    plugins: {
+      legend: { position: 'top' },
+    },
+  },
+});
+
+function agregarPunto(datos) {
+  const numericos = Object.entries(datos).filter(
+    ([, valor]) => typeof valor === 'number' && Number.isFinite(valor),
+  );
+  if (numericos.length === 0) return false;
+
+  grafica.data.labels.push(hora());
+
+  for (const [clave, valor] of numericos) {
+    let serie = grafica.data.datasets.find((dataset) => dataset.label === clave);
+
+    if (!serie) {
+      serie = {
+        label: clave,
+        data: new Array(grafica.data.labels.length - 1).fill(null),
+        borderColor: PALETA[grafica.data.datasets.length % PALETA.length],
+        backgroundColor: 'transparent',
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.2,
+        spanGaps: true,
+      };
+      grafica.data.datasets.push(serie);
+    }
+
+    serie.data.push(valor);
+  }
+
+  // Las series ausentes en este mensaje avanzan con null para no desalinearse
+  for (const serie of grafica.data.datasets) {
+    if (!numericos.some(([clave]) => clave === serie.label)) serie.data.push(null);
+  }
+
+  while (grafica.data.labels.length > MAX_PUNTOS) {
+    grafica.data.labels.shift();
+    for (const serie of grafica.data.datasets) serie.data.shift();
+  }
+
+  grafica.update('none');
+  return true;
+}
+
+function limpiarGrafica() {
+  grafica.data.labels.length = 0;
+  grafica.data.datasets.length = 0;
+  grafica.update();
+}
+
+// --- Conexión MQTT ----------------------------------------------------------
+
+function conectar(evento) {
+  evento.preventDefault();
+  if (cliente) return;
+
+  const config = leerConfig();
+  if (!config.host) {
+    log('error', 'Falta el servidor.');
+    return;
+  }
+
+  const url = construirUrl(config);
+
+  cerrando = false;
+  setEstado('espera', 'Conectando…');
+  log('info', `Conectando a ${url} (cliente ${config.clientId})`);
+  botonConectar.disabled = true;
+  botonDesconectar.disabled = false;
+
+  const nuevo = mqtt.connect(url, {
+    clientId: config.clientId,
+    username: config.username || undefined,
+    password: config.password || undefined,
+    clean: true,
+    protocolVersion: 4,
+    connectTimeout: 10_000,
+    reconnectPeriod: 5_000,
+  });
+  cliente = nuevo;
+
+  nuevo.on('connect', () => {
+    setEstado('on', 'Conectado');
+    log('ok', 'Conectado.');
+
+    nuevo.subscribe(config.topic, { qos: config.qos }, (error, concesiones) => {
+      if (error) {
+        log('error', `No se pudo suscribir a "${config.topic}": ${error.message}`);
+        return;
+      }
+      const qosReal = concesiones?.[0]?.qos ?? config.qos;
+      log('ok', `Suscrito a "${config.topic}" (QoS ${qosReal}).`);
+    });
+  });
+
+  nuevo.on('message', (topico, payload) => {
+    const texto = payload.toString('utf8');
+    log('msg', `${topico} → ${texto.length > 200 ? `${texto.slice(0, 200)}…` : texto}`);
+
+    const datos = parsearPayload(payload);
+    if (!datos) {
+      log('warn', 'Payload no numérico ni JSON: no se grafica.');
+      return;
+    }
+    if (!agregarPunto(datos)) log('warn', 'El mensaje no contiene valores numéricos: no se grafica.');
+  });
+
+  nuevo.on('reconnect', () => {
+    setEstado('espera', 'Reconectando…');
+    log('warn', 'Reintentando conexión…');
+  });
+
+  nuevo.on('offline', () => {
+    setEstado('espera', 'Sin conexión');
+    log('warn', 'Cliente offline.');
+  });
+
+  nuevo.on('error', (error) => {
+    log('error', error.message);
+    if (!nuevo.connected) setEstado('off', 'Error');
+  });
+
+  nuevo.on('close', () => {
+    if (cerrando) return;
+    setEstado('espera', 'Reconectando…');
+  });
+}
+
+function desconectar() {
+  if (!cliente) return;
+
+  cerrando = true;
+  log('info', 'Desconectando…');
+  cliente.end(true);
+  cliente = null;
+
+  setEstado('off', 'Desconectado');
+  botonConectar.disabled = false;
+  botonDesconectar.disabled = true;
+}
+
+// --- Arranque ---------------------------------------------------------------
+
+formulario.addEventListener('submit', conectar);
+botonDesconectar.addEventListener('click', desconectar);
+botonLimpiarGrafica.addEventListener('click', limpiarGrafica);
+botonLimpiarConsola.addEventListener('click', limpiarConsola);
+
+window.addEventListener('beforeunload', () => cliente?.end(true));
+
+setEstado('off', 'Desconectado');
+log('info', 'Listo. Configura el broker y pulsa Conectar.');
