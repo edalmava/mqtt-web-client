@@ -16,6 +16,7 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryS
 
 const MAX_PUNTOS = 60;
 const MAX_LINEAS = 500;
+const PUERTOS_POR_DEFECTO = { wss: '443', ws: '80' };
 const PALETA = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
 
 // --- Referencias del DOM ----------------------------------------------------
@@ -65,6 +66,18 @@ function limpiarConsola() {
 
 // --- Configuración ----------------------------------------------------------
 
+// crypto.randomUUID() solo existe en contextos seguros (HTTPS o localhost);
+// getRandomValues() también funciona al abrir la página por HTTP.
+const idAleatorio = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+// Al cambiar de protocolo actualiza el puerto, salvo que sea uno personalizado.
+function ajustarPuerto() {
+  const { protocol, port } = formulario.elements;
+  const esPorDefecto = port.value === '' || Object.values(PUERTOS_POR_DEFECTO).includes(port.value);
+  if (esPorDefecto) port.value = PUERTOS_POR_DEFECTO[protocol.value];
+}
+
 function leerConfig() {
   const datos = new FormData(formulario);
   const texto = (clave) => String(datos.get(clave) ?? '').trim();
@@ -85,15 +98,14 @@ function leerConfig() {
     path: ruta,
     username: texto('username'),
     password: String(datos.get('password') ?? ''),
-    clientId: texto('clientId') || `web-${crypto.randomUUID().slice(0, 8)}`,
+    clientId: texto('clientId') || `web-${idAleatorio()}`,
     topic: texto('topic'),
     qos: Number(datos.get('qos')) || 0,
   };
 }
 
 function construirUrl({ protocol, host, port, path }) {
-  const puertoPorDefecto = protocol === 'wss' ? '443' : '80';
-  const autoridad = !port || port === puertoPorDefecto ? host : `${host}:${port}`;
+  const autoridad = !port || port === PUERTOS_POR_DEFECTO[protocol] ? host : `${host}:${port}`;
   return `${protocol}://${autoridad}${path}`;
 }
 
@@ -291,6 +303,7 @@ function cerrarCliente(textoEstado) {
 // --- Arranque ---------------------------------------------------------------
 
 formulario.addEventListener('submit', conectar);
+formulario.elements.protocol.addEventListener('change', ajustarPuerto);
 botonDesconectar.addEventListener('click', desconectar);
 botonLimpiarGrafica.addEventListener('click', limpiarGrafica);
 botonLimpiarConsola.addEventListener('click', limpiarConsola);
