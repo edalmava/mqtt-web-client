@@ -78,22 +78,45 @@ function ajustarPuerto() {
   if (esPorDefecto) port.value = PUERTOS_POR_DEFECTO[protocol.value];
 }
 
+// Si en "Servidor" se pega una URL (p. ej. ws://broker:8084/mqtt), reparte sus
+// partes entre los campos. Devuelve false si no se puede interpretar.
+function interpretarServidor() {
+  const { protocol, host, port, path } = formulario.elements;
+  const valor = host.value.trim();
+  if (valor === '') return true;
+
+  // [esquema://] servidor [:puerto] [ruta]
+  const partes = valor.match(/^(?:([a-z][a-z0-9+.-]*):\/\/)?(\[[^\]]+\]|[^\s/?#:@[\]]+)(?::(\d+))?([/?].*)?$/i);
+  const esquema = partes?.[1]?.toLowerCase();
+  if (!partes || (esquema && !(esquema in PUERTOS_POR_DEFECTO))) {
+    log('error', 'Servidor no válido. Usa un nombre o una URL ws:// o wss:// (sin usuario ni contraseña).');
+    return false;
+  }
+
+  const [, , servidor, puerto, ruta] = partes;
+  if (servidor === valor) return true; // solo el nombre: no hay nada que repartir
+
+  host.value = servidor;
+  if (esquema) protocol.value = esquema;
+  // Una URL con esquema y sin puerto usa el puerto por defecto de ese protocolo
+  if (puerto) port.value = puerto;
+  else if (esquema) port.value = PUERTOS_POR_DEFECTO[esquema];
+  if (ruta) path.value = ruta;
+
+  log('info', `URL repartida en los campos: ${protocol.value}, ${servidor}, puerto ${port.value}, ruta ${path.value}`);
+  return true;
+}
+
 function leerConfig() {
   const datos = new FormData(formulario);
   const texto = (clave) => String(datos.get(clave) ?? '').trim();
-
-  // Admite que el usuario pegue "wss://broker:8084/mqtt" en el campo Servidor
-  const host = texto('host')
-    .replace(/^wss?:\/\//i, '')
-    .split('/')[0]
-    .replace(/:\d+$/, '');
 
   let ruta = texto('path') || '/';
   if (!ruta.startsWith('/')) ruta = `/${ruta}`;
 
   return {
     protocol: datos.get('protocol') === 'ws' ? 'ws' : 'wss',
-    host,
+    host: texto('host'),
     port: texto('port'),
     path: ruta,
     username: texto('username'),
@@ -206,6 +229,7 @@ function limpiarGrafica() {
 function conectar(evento) {
   evento.preventDefault();
   if (cliente) return;
+  if (!interpretarServidor()) return;
 
   const config = leerConfig();
   if (!config.host) {
@@ -304,6 +328,7 @@ function cerrarCliente(textoEstado) {
 
 formulario.addEventListener('submit', conectar);
 formulario.elements.protocol.addEventListener('change', ajustarPuerto);
+formulario.elements.host.addEventListener('change', interpretarServidor);
 botonDesconectar.addEventListener('click', desconectar);
 botonLimpiarGrafica.addEventListener('click', limpiarGrafica);
 botonLimpiarConsola.addEventListener('click', limpiarConsola);
