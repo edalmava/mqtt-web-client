@@ -168,6 +168,13 @@ const grafica = new Chart(canvas, {
   },
 });
 
+// Primer color de la paleta que ninguna serie esté usando
+function elegirColor() {
+  const { datasets } = grafica.data;
+  const libre = PALETA.find((color) => !datasets.some((serie) => serie.borderColor === color));
+  return libre ?? PALETA[datasets.length % PALETA.length];
+}
+
 function agregarPunto(topico, datos) {
   const { sensor_id: sensorId, timestamp, ...mediciones } = datos;
   const numericos = Object.entries(mediciones).filter(
@@ -175,7 +182,7 @@ function agregarPunto(topico, datos) {
   );
   if (numericos.length === 0) return false;
 
-  const sensor = typeof sensorId === 'string' ? sensorId : '';
+  const sensor = typeof sensorId === 'string' || Number.isFinite(sensorId) ? String(sensorId) : '';
   const origen = sensor ? `${topico} · ${sensor}` : topico;
   const instante = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
   const indice = grafica.data.labels.length;
@@ -196,7 +203,7 @@ function agregarPunto(topico, datos) {
         campo: clave,
         label: `${origen} · ${clave}`,
         data: new Array(indice + 1).fill(null),
-        borderColor: PALETA[grafica.data.datasets.length % PALETA.length],
+        borderColor: elegirColor(),
         backgroundColor: 'transparent',
         borderWidth: 2,
         pointRadius: 2,
@@ -213,6 +220,9 @@ function agregarPunto(topico, datos) {
     grafica.data.labels.shift();
     for (const serie of grafica.data.datasets) serie.data.shift();
   }
+
+  // Descarta las series que ya no tienen datos en la ventana visible
+  grafica.data.datasets = grafica.data.datasets.filter((serie) => serie.data.some((valor) => valor !== null));
 
   grafica.update('none');
   return true;
@@ -263,6 +273,12 @@ function conectar(evento) {
   }
   cliente = nuevo;
   let avisado = false;
+  let rechazado = false;
+
+  // El broker rechaza la conexión con un CONNACK de código distinto de 0
+  nuevo.on('packetreceive', (paquete) => {
+    if (paquete.cmd === 'connack' && paquete.returnCode > 0) rechazado = true;
+  });
 
   nuevo.on('connect', () => {
     avisado = false;
@@ -305,9 +321,9 @@ function conectar(evento) {
     log('error', error.message);
     if (nuevo.connected) return;
 
-    // Un código numérico indica que el broker rechazó la conexión (CONNACK):
-    // mqtt.js no reintenta en ese caso, así que se libera el cliente.
-    if (typeof error.code === 'number') cerrarCliente('Conexión rechazada');
+    // Tras un rechazo mqtt.js no reintenta, así que se libera el cliente.
+    // Otros errores (p. ej. un paquete mal formado) sí se reintentan.
+    if (rechazado) cerrarCliente('Conexión rechazada');
     else setEstado('off', 'Error');
   });
 
