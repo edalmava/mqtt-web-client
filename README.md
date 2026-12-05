@@ -83,11 +83,11 @@ o un objeto JSON:
 ```
 
 - Cada campo numérico es una serie, separada por tópico y por `sensor_id`.
-- `sensor_id` (texto) y `timestamp` (texto con una fecha, preferiblemente ISO 8601) son opcionales. Sin `timestamp` se usa la hora de llegada.
+- `sensor_id` (texto o número) y `timestamp` (texto con una fecha, preferiblemente ISO 8601) son opcionales. Sin `timestamp` se usa la hora de llegada.
 - Los puntos se dibujan en orden de llegada.
 - No se grafican los números enviados como texto (`"23.5"` dentro del JSON) ni los objetos anidados.
 
-La gráfica conserva los últimos 60 mensajes graficados y la consola las últimas 500 líneas.
+La gráfica conserva los últimos 60 mensajes graficados y la consola las últimas 500 líneas. Una serie sin datos entre esos 60 mensajes se quita de la gráfica.
 
 ## Probar con Mosquitto en local
 
