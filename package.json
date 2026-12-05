@@ -9,8 +9,7 @@
   "scripts": {
     "dev": "node server.js --dev",
     "build": "vite build",
-    "start": "node server.js",
-    "simular": "node scripts/simulador.js"
+    "start": "node server.js"
   },
   "dependencies": {
     "chart.js": "^4.6.2",
