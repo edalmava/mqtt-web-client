@@ -244,18 +244,28 @@ function conectar(evento) {
   botonConectar.disabled = true;
   botonDesconectar.disabled = false;
 
-  const nuevo = mqtt.connect(url, {
-    clientId: config.clientId,
-    username: config.username || undefined,
-    password: config.password || undefined,
-    clean: true,
-    protocolVersion: 4,
-    connectTimeout: 10_000,
-    reconnectPeriod: 5_000,
-  });
+  let nuevo;
+  try {
+    nuevo = mqtt.connect(url, {
+      clientId: config.clientId,
+      username: config.username || undefined,
+      password: config.password || undefined,
+      clean: true,
+      protocolVersion: 4,
+      connectTimeout: 10_000,
+      reconnectPeriod: 5_000,
+    });
+  } catch (error) {
+    // El navegador puede rechazar la URL antes de intentar la conexión
+    log('error', error.message);
+    cerrarCliente('Error');
+    return;
+  }
   cliente = nuevo;
+  let avisado = false;
 
   nuevo.on('connect', () => {
+    avisado = false;
     setEstado('on', 'Conectado');
     log('ok', 'Conectado.');
 
@@ -303,13 +313,16 @@ function conectar(evento) {
 
   nuevo.on('close', () => {
     if (cliente !== nuevo) return; // cliente ya descartado
+    if (!avisado) {
+      // El navegador no informa la causa de un fallo de WebSocket
+      log('warn', `Sin conexión con ${url}. Revisa servidor, puerto, ruta y protocolo (ws o wss). Pulsa Desconectar para cancelar.`);
+      avisado = true;
+    }
     setEstado('espera', 'Reconectando…');
   });
 }
 
 function desconectar() {
-  if (!cliente) return;
-
   log('info', 'Desconectando…');
   cerrarCliente('Desconectado');
 }
