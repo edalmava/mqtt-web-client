@@ -1,4 +1,6 @@
 import mqtt from 'mqtt';
+import { iniciarPerfiles } from './perfiles.js';
+import { iniciarHistorial } from './historial.js';
 import {
   Chart,
   LineController,
@@ -17,7 +19,7 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryS
 const MAX_PUNTOS = 60;
 const MAX_LINEAS = 500;
 const PUERTOS_POR_DEFECTO = { wss: '443', ws: '80' };
-const PALETA = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
+const PALETA = ['#008579', '#425ac9', '#cc6026', '#ac3882', '#527520', '#0878ae', '#c23540', '#7553be'];
 
 // --- Referencias del DOM ----------------------------------------------------
 
@@ -26,6 +28,10 @@ const estado = document.querySelector('#estado');
 const botonConectar = document.querySelector('#conectar');
 const botonDesconectar = document.querySelector('#desconectar');
 const canvas = document.querySelector('#grafica');
+const totalMensajes = document.querySelector('#total-mensajes');
+const ultima = document.querySelector('#ultima');
+const series = document.querySelector('#series');
+const sinDatos = document.querySelector('#sin-datos');
 const botonLimpiarGrafica = document.querySelector('#limpiar-grafica');
 const consola = document.querySelector('#consola');
 const autoscroll = document.querySelector('#autoscroll');
@@ -34,6 +40,7 @@ const botonLimpiarConsola = document.querySelector('#limpiar-consola');
 // --- Estado interno ---------------------------------------------------------
 
 let cliente = null;
+let recibidos = 0;
 const lineas = [];
 
 // --- Utilidades -------------------------------------------------------------
@@ -52,11 +59,15 @@ function setEstado(valor, texto) {
   estado.textContent = texto;
 }
 
+function seguirConsola() {
+  if (autoscroll.checked) consola.scrollTop = consola.scrollHeight;
+}
+
 function log(tipo, mensaje) {
   lineas.push(`${hora()} [${tipo}] ${mensaje}`);
   if (lineas.length > MAX_LINEAS) lineas.splice(0, lineas.length - MAX_LINEAS);
   consola.textContent = lineas.join('\n');
-  if (autoscroll.checked) consola.scrollTop = consola.scrollHeight;
+  seguirConsola();
 }
 
 function limpiarConsola() {
@@ -159,11 +170,11 @@ const grafica = new Chart(canvas, {
     animation: false,
     interaction: { mode: 'index', intersect: false },
     scales: {
-      x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
-      y: { beginAtZero: false },
+      x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+      y: { grid: { color: '#e5ebee' }, ticks: { maxTicksLimit: 6 } },
     },
     plugins: {
-      legend: { position: 'top' },
+      legend: { position: 'top', labels: { boxHeight: 2, boxWidth: 14, color: '#344858' } },
     },
   },
 });
@@ -224,11 +235,15 @@ function agregarPunto(topico, datos) {
   // Descarta las series que ya no tienen datos en la ventana visible
   grafica.data.datasets = grafica.data.datasets.filter((serie) => serie.data.some((valor) => valor !== null));
 
+  sinDatos.hidden = true;
+  series.textContent = grafica.data.datasets.length;
   grafica.update('none');
   return true;
 }
 
 function limpiarGrafica() {
+  sinDatos.hidden = false;
+  series.textContent = '0';
   grafica.data.labels.length = 0;
   grafica.data.datasets.length = 0;
   grafica.update();
@@ -252,6 +267,7 @@ function conectar(evento) {
   setEstado('espera', 'Conectando…');
   log('info', `Conectando a ${url} (cliente ${config.clientId})`);
   botonConectar.disabled = true;
+  selectorPerfil.disabled = true;
   botonDesconectar.disabled = false;
 
   let nuevo;
@@ -297,6 +313,10 @@ function conectar(evento) {
 
   nuevo.on('message', (topico, payload) => {
     const texto = payload.toString('utf8');
+    const fecha = Date.now();
+    totalMensajes.textContent = (++recibidos).toLocaleString('es-CO');
+    ultima.textContent = hora(fecha);
+    guardarMensaje({ fecha, broker: `${config.host}:${config.port}`, topico, texto });
     log('msg', `${topico} → ${texto.length > 200 ? `${texto.slice(0, 200)}…` : texto}`);
 
     const datos = parsearPayload(texto);
@@ -350,19 +370,24 @@ function cerrarCliente(textoEstado) {
 
   setEstado('off', textoEstado);
   botonConectar.disabled = false;
+  selectorPerfil.disabled = false;
   botonDesconectar.disabled = true;
 }
 
 // --- Arranque ---------------------------------------------------------------
 
+const selectorPerfil = iniciarPerfiles(formulario, interpretarServidor);
+const guardarMensaje = iniciarHistorial();
 formulario.addEventListener('submit', conectar);
 formulario.elements.protocol.addEventListener('change', ajustarPuerto);
 formulario.elements.host.addEventListener('change', interpretarServidor);
 botonDesconectar.addEventListener('click', desconectar);
 botonLimpiarGrafica.addEventListener('click', limpiarGrafica);
 botonLimpiarConsola.addEventListener('click', limpiarConsola);
+autoscroll.addEventListener('change', seguirConsola);
 
 window.addEventListener('beforeunload', () => cliente?.end(true));
 
 setEstado('off', 'Desconectado');
+botonConectar.disabled = false;
 log('info', 'Listo. Configura el broker y pulsa Conectar.');

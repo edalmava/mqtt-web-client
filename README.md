@@ -1,5 +1,7 @@
 # MQTT Web Client
 
+**Versión 1.2.0** · [Registro de cambios](CHANGELOG.md)
+
 Aplicación web en español para monitorizar sensores MQTT en tiempo real. Permite suscribirse a un filtro de tópicos, ver los mensajes en una consola y graficar mediciones numéricas por tópico, sensor y variable.
 
 El navegador se conecta directamente al broker mediante MQTT.js sobre WebSocket. Express sirve la aplicación web y Chart.js dibuja la gráfica. El broker se configura por separado.
@@ -10,7 +12,7 @@ El navegador se conecta directamente al broker mediante MQTT.js sobre WebSocket.
 - pnpm.
 - Un broker MQTT con un puerto WebSocket habilitado y accesible desde el navegador. Un puerto que solo admita MQTT sobre TCP no sirve para este cliente.
 
-## Desarrollo local
+## Inicio rápido
 
 Desde la raíz del proyecto, instala las dependencias e inicia el servidor con recarga automática.
 
@@ -21,12 +23,15 @@ pnpm dev
 
 Abre [http://localhost:3000](http://localhost:3000). Puedes cambiar el puerto del servidor web mediante la variable de entorno `PORT`. El puerto del broker se configura en el formulario.
 
+Si aún no tienes un broker o un sensor, sigue la [guía de primera lectura con Mosquitto](docs/primeros-pasos.md). Incluye una configuración local y comandos para publicar desde PowerShell, Linux o macOS.
+
 ## Conexión y primera lectura
 
-1. Introduce los datos del endpoint WebSocket de tu broker. Si la dirección es `wss://broker.ejemplo.com:8084/mqtt`, distribuye sus componentes como se indica en la tabla.
-2. Completa el usuario y la contraseña si el broker los requiere. Puedes dejar el **Client ID** vacío para generarlo automáticamente en localhost o HTTPS. Si accedes por HTTP desde otra máquina de la red, introduce un identificador único manualmente.
-3. Pulsa **Conectar** y confirma en la consola que aparece **Suscrito**. El estado **Conectado** solo confirma la conexión al broker.
-4. Publica una medición desde un sensor u otro cliente MQTT en un tópico que coincida con el filtro, por ejemplo `demo/sensores/sala`.
+1. Pega la URL WebSocket de tu broker en **Servidor**. Al salir del campo o pulsar **Conectar**, la aplicación reparte los datos entre los campos. La tabla muestra el resultado para `wss://broker.ejemplo.com:8084/mqtt`.
+2. Introduce las credenciales en **Usuario** y **Contraseña** si el broker las requiere. Deja **Client ID** vacío para generar un identificador automáticamente, incluso si accedes por HTTP desde la red local.
+3. Escribe un tópico o filtro de suscripción, por ejemplo `demo/sensores/#`, y selecciona el QoS solicitado.
+4. Pulsa **Conectar** y confirma en la consola que aparece **Suscrito**. El estado **Conectado** solo confirma la conexión al broker.
+5. Publica una medición desde un sensor u otro cliente MQTT en un tópico que coincida con el filtro, por ejemplo `demo/sensores/sala`.
 
 | Campo | Valor de ejemplo |
 | --- | --- |
@@ -37,9 +42,23 @@ Abre [http://localhost:3000](http://localhost:3000). Puedes cambiar el puerto de
 | Tópico | `demo/sensores/#` |
 | QoS | `0` (también admite `1` y `2`) |
 
-El campo **Servidor** solo conserva el nombre del host. Si pegas una URL completa, debes configurar también el protocolo, el puerto y la ruta en sus respectivos campos. Usa `wss` si sirves la aplicación por HTTPS.
+Si escribes solo el host, configura los demás campos manualmente. Una URL con protocolo y sin puerto usa `80` para `ws` o `443` para `wss`. Si omites la ruta, se conserva la que figura en el formulario (inicialmente `/mqtt`). Usa `wss` si sirves la aplicación por HTTPS.
 
-El cliente usa MQTT 3.1.1 con sesión limpia. Si se pierde la conexión, intenta reconectarse cada 5 segundos. Pulsa **Desconectar** para detener los reintentos o cambiar la configuración.
+El cliente usa MQTT 3.1.1 con sesión limpia. Si pierde la conexión, reintenta cada 5 segundos y vuelve a suscribirse al conectar. Pulsa **Desconectar** para cancelar los reintentos o cambiar el filtro. Si aparece **Conexión rechazada**, revisa las credenciales y los permisos antes de pulsar **Conectar** de nuevo.
+
+## Panel de monitorización
+
+En escritorio, configura la conexión a la izquierda y consulta la gráfica y la consola a la derecha. En móvil, desplázate hacia abajo para ver los paneles. La cabecera muestra el estado de la conexión.
+
+Los indicadores muestran el total de mensajes recibidos desde que abriste la página, el número de series en la gráfica y la hora local de la última recepción. El total incluye mensajes sin valores numéricos. Limpiar la gráfica conserva el contador y la hora de recepción.
+
+## Perfiles de conexión
+
+1. Completa el formulario, incluido el tópico. Pulsa el icono de disquete **Guardar perfil**, escribe un nombre y pulsa **Guardar**. Puedes hacerlo antes de conectarte.
+2. Selecciona un perfil para recuperar el protocolo, servidor, puerto, ruta, usuario, Client ID, tópico y QoS. Si dejaste el Client ID vacío, se generará uno en cada nueva conexión. Introduce la contraseña si corresponde y pulsa **Conectar**.
+3. Para actualizar un perfil, guarda con el mismo nombre y confirma la sustitución. Otro nombre crea una copia. **Eliminar** pide confirmación y conserva los valores en pantalla.
+
+Desconéctate antes de cambiar de perfil. **Nueva conexión** restablece el formulario. Los perfiles se guardan en el almacenamiento local del navegador para la dirección de la aplicación (protocolo, host y puerto). Borrar los datos del sitio también elimina los perfiles. La aplicación excluye el campo de contraseña. Evita incluir secretos en la ruta o en otros campos guardados.
 
 ## Formato de los mensajes
 
@@ -59,58 +78,36 @@ Un número suelto como `23.5` crea una serie llamada `valor` para el tópico rec
 - Los puntos se dibujan en orden de llegada.
 - No se grafican los números enviados como texto (`"23.5"` dentro del JSON) ni los objetos anidados.
 
-La gráfica conserva los últimos 60 mensajes graficados y la consola las últimas 500 líneas. Una serie sin datos entre esos 60 mensajes se quita de la gráfica.
+La gráfica comparte una ventana de **60 mensajes con mediciones** entre todos los sensores. Las series sin datos en esa ventana desaparecen. La consola conserva las últimas **500 entradas** y muestra hasta 200 caracteres de cada mensaje. La gráfica procesa el mensaje completo. Ambas vistas se reinician al recargar la página.
 
-## Probar con Mosquitto en local
+## Historial local con IndexedDB
 
-Crea un archivo `mosquitto.conf`:
+Por defecto, **Guardar mensajes** registra los últimos **5.000 mensajes recibidos** entre todas las conexiones de este sitio. Al alcanzar el límite, cada mensaje nuevo reemplaza al más antiguo. Se guardan la hora de recepción, el host y puerto del broker, el tópico y el contenido completo interpretado como texto UTF-8, incluso cuando no se puede graficar.
 
-```conf
-# MQTT por TCP, para publicar desde la terminal
-listener 1883 127.0.0.1
+- Abre **Historial** debajo de la consola para consultar los mensajes sin conectarte al broker. Usa el filtro por tópico y los botones de navegación para recorrer páginas de 20 mensajes, del más reciente al más antiguo.
+- Desmarca **Guardar mensajes** para pausar el registro sin interrumpir la conexión. El navegador recuerda esta elección. Los mensajes recibidos durante la pausa siguen apareciendo en la consola.
+- **Limpiar** la gráfica o la consola conserva el historial. **Borrar todo** pide confirmación y elimina los mensajes de todos los brokers y tópicos, incluso si hay un filtro activo. Los perfiles se conservan.
 
-# MQTT por WebSocket, para el navegador
-listener 9001
-protocol websockets
+El historial pertenece al navegador y al origen de la aplicación (protocolo, host y puerto). Se pierde si borras los datos del sitio. Si los mensajes contienen información sensible, desactiva el registro antes de conectar. Si IndexedDB falla o se agota el espacio, la aplicación muestra un aviso y permite seguir usando MQTT.
 
-# Sin autenticación: solo para pruebas
-allow_anonymous true
+## Compilación y ejecución
+
+Para servir la versión compilada desde la raíz del proyecto, ejecuta los siguientes comandos después de instalar las dependencias.
+
+```sh
+pnpm build
+pnpm start
 ```
 
-Inicia el broker:
-
-```bash
-mosquitto -c mosquitto.conf -v
-```
-
-En la aplicación escribe `ws://localhost:9001` en Servidor, `demo/sensores` en Tópico y pulsa **Conectar**. Después publica un mensaje desde otra terminal:
-
-```bash
-mosquitto_pub -h 127.0.0.1 -t demo/sensores -m '{"sensor_id":"sala","temperatura":23.5,"humedad":61}'
-```
-
-Las comillas de este comando son para Linux y macOS.
-
-Para exigir usuario y contraseña, crea el archivo de claves:
-
-```bash
-mosquitto_passwd -c claves.txt mi_usuario
-```
-
-y reemplaza `allow_anonymous true` por:
-
-```conf
-allow_anonymous false
-password_file claves.txt
-```
-
-Al publicar, agrega `-u mi_usuario -P mi_clave`. No subas `claves.txt` al repositorio.
+Vite genera los archivos en `dist/` y Express los sirve en el puerto configurado con `PORT` (3000 por defecto). Detén primero `pnpm dev` si usa el mismo puerto. Vuelve a ejecutar `pnpm build` después de cambiar el código del cliente.
 
 ## Estructura
 
 ```text
 index.html       Formulario, gráfica y consola
 src/main.js      Conexión MQTT y lógica de la interfaz
+src/perfiles.js  Gestión de perfiles en el navegador
+src/historial.js Registro y consulta de mensajes en IndexedDB
 src/style.css    Estilos
 server.js        Servidor Express (desarrollo y producción)
 vite.config.js   Configuración de Vite

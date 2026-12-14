@@ -3,29 +3,56 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cliente Web MQTT</title>
+    <title>MQTT · Monitor de sensores</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <header>
-      <h1>Cliente Web MQTT</h1>
+    <svg class="simbolos" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="onda" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+      <symbol id="ajustes" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+      <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
+      <symbol id="reloj" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></symbol>
+      <symbol id="papelera" viewBox="0 0 24 24"><path d="M3 6h18m-12 0V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7"/></symbol>
+      <symbol id="guardar" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3h1m3 0v6h9V3M7 21v-8h10v8"/></symbol>
+      <symbol id="encender" viewBox="0 0 24 24"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></symbol>
+    </svg>
+    <header><div class="cabecera">
+      <span class="marca"><svg aria-hidden="true"><use href="#onda"/></svg></span>
+      <h1>MQTT <span>Monitor</span></h1>
+      <span class="version">v1.2.0</span>
+      <a href="#historial"><svg aria-hidden="true"><use href="#reloj"/></svg>Historial</a>
       <output id="estado" data-estado="off">Desconectado</output>
-    </header>
+    </div></header>
 
     <main>
-      <form id="formulario">
+      <!-- Solo JavaScript gestiona la conexión. Sin un diálogo padre, dialog evita el envío HTTP. -->
+      <form id="formulario" method="dialog">
+        <h2><svg aria-hidden="true"><use href="#ajustes"/></svg>Conexión</h2>
+        <div class="perfiles">
+          <label>Perfil de conexión
+            <select id="perfil">
+              <option value="">Nueva conexión</option>
+            </select>
+          </label>
+          <button type="button" id="guardar-perfil" title="Guardar perfil" aria-label="Guardar perfil"><svg aria-hidden="true"><use href="#guardar"/></svg></button>
+          <button type="button" id="eliminar-perfil" title="Eliminar perfil" aria-label="Eliminar perfil" disabled><svg aria-hidden="true"><use href="#papelera"/></svg></button>
+          <output id="aviso-perfil" aria-live="polite"></output>
+        </div>
+        <div class="campos">
+        <label class="ancho">Servidor <input name="host" required placeholder="broker.midominio.com" /></label>
         <label>Protocolo
           <select name="protocol">
             <option value="wss">wss (cifrado)</option>
             <option value="ws">ws</option>
           </select>
         </label>
-        <label>Servidor <input name="host" required placeholder="broker.midominio.com" /></label>
         <label>Puerto <input name="port" type="number" min="1" max="65535" value="443" required /></label>
         <label>Ruta <input name="path" value="/mqtt" /></label>
+        <label>Client ID <input name="clientId" placeholder="Automático" /></label>
         <label>Usuario <input name="username" autocomplete="username" /></label>
         <label>Contraseña <input name="password" type="password" autocomplete="current-password" /></label>
-        <label>Client ID <input name="clientId" placeholder="(automático)" /></label>
+        </div>
+        <div class="suscripcion">
         <label>Tópico <input name="topic" required placeholder="demo/sensores" /></label>
         <label>QoS
           <select name="qos">
@@ -34,30 +61,83 @@
             <option>2</option>
           </select>
         </label>
+        </div>
         <div class="botones">
-          <button id="conectar" type="submit">Conectar</button>
-          <button id="desconectar" type="button" disabled>Desconectar</button>
+          <button id="conectar" type="submit" disabled><svg aria-hidden="true"><use href="#encender"/></svg>Conectar</button>
+          <button id="desconectar" type="button" disabled><svg aria-hidden="true"><use href="#encender"/></svg>Desconectar</button>
         </div>
       </form>
 
-      <section>
+      <section class="panel-grafica">
         <div class="titulo">
-          <h2>Gráfica</h2>
-          <button id="limpiar-grafica" type="button">Limpiar</button>
+          <h2><svg aria-hidden="true"><use href="#onda"/></svg>Gráfica en tiempo real</h2>
+          <button id="limpiar-grafica" type="button"><svg aria-hidden="true"><use href="#papelera"/></svg>Limpiar</button>
         </div>
-        <div id="contenedor-grafica"><canvas id="grafica"></canvas></div>
+        <dl class="metricas">
+          <div><dt>Mensajes</dt><dd id="total-mensajes">0</dd></div>
+          <div><dt>Series</dt><dd id="series">0</dd></div>
+          <div><dt>Última recepción</dt><dd id="ultima">—</dd></div>
+        </dl>
+        <div id="contenedor-grafica">
+          <canvas id="grafica" aria-label="Mediciones por tópico y sensor"></canvas>
+          <div id="sin-datos">
+            <svg aria-hidden="true"><use href="#onda"/></svg>
+            <strong>Esperando mediciones</strong>
+            <span>La gráfica aparecerá al recibir valores numéricos.</span>
+          </div>
+        </div>
       </section>
 
-      <section>
+      <section class="panel-consola">
         <div class="titulo">
-          <h2>Consola</h2>
+          <h2><svg aria-hidden="true"><use href="#terminal"/></svg>Consola</h2>
           <label class="en-linea"><input id="autoscroll" type="checkbox" checked /> Autoscroll</label>
           <button id="limpiar-consola" type="button">Limpiar</button>
         </div>
-        <pre id="consola" tabindex="0"></pre>
+        <pre id="consola" tabindex="0">Cargando el cliente MQTT… Si este mensaje persiste, comprueba que JavaScript esté habilitado y recarga la página.</pre>
+      </section>
+
+      <section id="historial" aria-labelledby="titulo-historial">
+        <div class="titulo">
+          <h2 id="titulo-historial"><svg aria-hidden="true"><use href="#reloj"/></svg>Historial</h2>
+          <label class="en-linea"><input id="registrar" type="checkbox" checked /> Guardar mensajes</label>
+          <button id="vaciar" type="button" disabled>Borrar todo</button>
+        </div>
+        <p>Últimos 5.000 mensajes en este navegador. Desmarca la opción para pausar el registro.</p>
+        <div class="barra-historial">
+          <label>Filtrar por tópico
+            <select id="filtro-topico"><option value="">Todos los tópicos</option></select>
+          </label>
+          <span id="resumen-historial"></span>
+          <div class="botones">
+            <button type="button" id="recientes" disabled>Más recientes</button>
+            <button type="button" id="anteriores" disabled>Anteriores</button>
+          </div>
+        </div>
+        <p id="error-historial" role="alert"></p>
+        <div class="tabla-historial">
+          <table aria-label="Mensajes recibidos">
+            <thead><tr><th>Recepción local</th><th>Broker</th><th>Tópico</th><th>Mensaje</th></tr></thead>
+            <tbody id="mensajes"></tbody>
+          </table>
+        </div>
       </section>
     </main>
 
+    <dialog id="dialogo-perfil" aria-labelledby="titulo-perfil">
+      <form id="editor-perfil">
+        <h2 id="titulo-perfil">Guardar perfil</h2>
+        <label>Nombre del perfil
+          <input id="nombre-perfil" required maxlength="64" placeholder="Ej. Sensores de la sala" autofocus />
+        </label>
+        <p>Se guardará en este navegador sin la contraseña. Usa otro nombre para crear una copia.</p>
+        <output id="error-perfil" role="alert"></output>
+        <div class="botones">
+          <button type="button" id="cancelar-perfil">Cancelar</button>
+          <button type="submit" id="confirmar-perfil">Guardar</button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
