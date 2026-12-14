@@ -16,6 +16,7 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryS
 
 const MAX_PUNTOS = 60;
 const MAX_LINEAS = 500;
+const PUERTOS_POR_DEFECTO = { wss: '443', ws: '80' };
 const PALETA = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
 
 // --- Referencias del DOM ----------------------------------------------------
@@ -33,7 +34,6 @@ const botonLimpiarConsola = document.querySelector('#limpiar-consola');
 // --- Estado interno ---------------------------------------------------------
 
 let cliente = null;
-let cerrando = false;
 const lineas = [];
 
 // --- Utilidades -------------------------------------------------------------
@@ -66,35 +66,69 @@ function limpiarConsola() {
 
 // --- Configuración ----------------------------------------------------------
 
+// crypto.randomUUID() solo existe en contextos seguros (HTTPS o localhost);
+// getRandomValues() también funciona al abrir la página por HTTP.
+const idAleatorio = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+// Al cambiar de protocolo actualiza el puerto, salvo que sea uno personalizado.
+function ajustarPuerto() {
+  const { protocol, port } = formulario.elements;
+  const esPorDefecto = port.value === '' || Object.values(PUERTOS_POR_DEFECTO).includes(port.value);
+  if (esPorDefecto) port.value = PUERTOS_POR_DEFECTO[protocol.value];
+}
+
+// Si en "Servidor" se pega una URL (p. ej. ws://broker:8084/mqtt), reparte sus
+// partes entre los campos. Devuelve false si no se puede interpretar.
+function interpretarServidor() {
+  const { protocol, host, port, path } = formulario.elements;
+  const valor = host.value.trim();
+  if (valor === '') return true;
+
+  // [esquema://] servidor [:puerto] [ruta]
+  const partes = valor.match(/^(?:([a-z][a-z0-9+.-]*):\/\/)?(\[[^\]]+\]|[^\s/?#:@[\]]+)(?::(\d+))?([/?].*)?$/i);
+  const esquema = partes?.[1]?.toLowerCase();
+  if (!partes || (esquema && !(esquema in PUERTOS_POR_DEFECTO))) {
+    log('error', 'Servidor no válido. Usa un nombre o una URL ws:// o wss:// (sin usuario ni contraseña).');
+    return false;
+  }
+
+  const [, , servidor, puerto, ruta] = partes;
+  if (servidor === valor) return true; // solo el nombre: no hay nada que repartir
+
+  host.value = servidor;
+  if (esquema) protocol.value = esquema;
+  // Una URL con esquema y sin puerto usa el puerto por defecto de ese protocolo
+  if (puerto) port.value = puerto;
+  else if (esquema) port.value = PUERTOS_POR_DEFECTO[esquema];
+  if (ruta) path.value = ruta;
+
+  log('info', `URL repartida en los campos: ${protocol.value}, ${servidor}, puerto ${port.value}, ruta ${path.value}`);
+  return true;
+}
+
 function leerConfig() {
   const datos = new FormData(formulario);
   const texto = (clave) => String(datos.get(clave) ?? '').trim();
-
-  // Admite que el usuario pegue "wss://broker:8084/mqtt" en el campo Servidor
-  const host = texto('host')
-    .replace(/^wss?:\/\//i, '')
-    .split('/')[0]
-    .replace(/:\d+$/, '');
 
   let ruta = texto('path') || '/';
   if (!ruta.startsWith('/')) ruta = `/${ruta}`;
 
   return {
     protocol: datos.get('protocol') === 'ws' ? 'ws' : 'wss',
-    host,
+    host: texto('host'),
     port: texto('port'),
     path: ruta,
     username: texto('username'),
     password: String(datos.get('password') ?? ''),
-    clientId: texto('clientId') || `web-${crypto.randomUUID().slice(0, 8)}`,
+    clientId: texto('clientId') || `web-${idAleatorio()}`,
     topic: texto('topic'),
     qos: Number(datos.get('qos')) || 0,
   };
 }
 
 function construirUrl({ protocol, host, port, path }) {
-  const puertoPorDefecto = protocol === 'wss' ? '443' : '80';
-  const autoridad = !port || port === puertoPorDefecto ? host : `${host}:${port}`;
+  const autoridad = !port || port === PUERTOS_POR_DEFECTO[protocol] ? host : `${host}:${port}`;
   return `${protocol}://${autoridad}${path}`;
 }
 
@@ -134,6 +168,13 @@ const grafica = new Chart(canvas, {
   },
 });
 
+// Primer color de la paleta que ninguna serie esté usando
+function elegirColor() {
+  const { datasets } = grafica.data;
+  const libre = PALETA.find((color) => !datasets.some((serie) => serie.borderColor === color));
+  return libre ?? PALETA[datasets.length % PALETA.length];
+}
+
 function agregarPunto(topico, datos) {
   const { sensor_id: sensorId, timestamp, ...mediciones } = datos;
   const numericos = Object.entries(mediciones).filter(
@@ -141,7 +182,7 @@ function agregarPunto(topico, datos) {
   );
   if (numericos.length === 0) return false;
 
-  const sensor = typeof sensorId === 'string' ? sensorId : '';
+  const sensor = typeof sensorId === 'string' || Number.isFinite(sensorId) ? String(sensorId) : '';
   const origen = sensor ? `${topico} · ${sensor}` : topico;
   const instante = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
   const indice = grafica.data.labels.length;
@@ -162,7 +203,7 @@ function agregarPunto(topico, datos) {
         campo: clave,
         label: `${origen} · ${clave}`,
         data: new Array(indice + 1).fill(null),
-        borderColor: PALETA[grafica.data.datasets.length % PALETA.length],
+        borderColor: elegirColor(),
         backgroundColor: 'transparent',
         borderWidth: 2,
         pointRadius: 2,
@@ -180,6 +221,9 @@ function agregarPunto(topico, datos) {
     for (const serie of grafica.data.datasets) serie.data.shift();
   }
 
+  // Descarta las series que ya no tienen datos en la ventana visible
+  grafica.data.datasets = grafica.data.datasets.filter((serie) => serie.data.some((valor) => valor !== null));
+
   grafica.update('none');
   return true;
 }
@@ -195,6 +239,7 @@ function limpiarGrafica() {
 function conectar(evento) {
   evento.preventDefault();
   if (cliente) return;
+  if (!interpretarServidor()) return;
 
   const config = leerConfig();
   if (!config.host) {
@@ -204,24 +249,39 @@ function conectar(evento) {
 
   const url = construirUrl(config);
 
-  cerrando = false;
   setEstado('espera', 'Conectando…');
   log('info', `Conectando a ${url} (cliente ${config.clientId})`);
   botonConectar.disabled = true;
   botonDesconectar.disabled = false;
 
-  const nuevo = mqtt.connect(url, {
-    clientId: config.clientId,
-    username: config.username || undefined,
-    password: config.password || undefined,
-    clean: true,
-    protocolVersion: 4,
-    connectTimeout: 10_000,
-    reconnectPeriod: 5_000,
-  });
+  let nuevo;
+  try {
+    nuevo = mqtt.connect(url, {
+      clientId: config.clientId,
+      username: config.username || undefined,
+      password: config.password || undefined,
+      clean: true,
+      protocolVersion: 4,
+      connectTimeout: 10_000,
+      reconnectPeriod: 5_000,
+    });
+  } catch (error) {
+    // El navegador puede rechazar la URL antes de intentar la conexión
+    log('error', error.message);
+    cerrarCliente('Error');
+    return;
+  }
   cliente = nuevo;
+  let avisado = false;
+  let rechazado = false;
+
+  // El broker rechaza la conexión con un CONNACK de código distinto de 0
+  nuevo.on('packetreceive', (paquete) => {
+    if (paquete.cmd === 'connack' && paquete.returnCode > 0) rechazado = true;
+  });
 
   nuevo.on('connect', () => {
+    avisado = false;
     setEstado('on', 'Conectado');
     log('ok', 'Conectado.');
 
@@ -259,24 +319,36 @@ function conectar(evento) {
 
   nuevo.on('error', (error) => {
     log('error', error.message);
-    if (!nuevo.connected) setEstado('off', 'Error');
+    if (nuevo.connected) return;
+
+    // Tras un rechazo mqtt.js no reintenta, así que se libera el cliente.
+    // Otros errores (p. ej. un paquete mal formado) sí se reintentan.
+    if (rechazado) cerrarCliente('Conexión rechazada');
+    else setEstado('off', 'Error');
   });
 
   nuevo.on('close', () => {
-    if (cerrando) return;
+    if (cliente !== nuevo) return; // cliente ya descartado
+    if (!avisado) {
+      // El navegador no informa la causa de un fallo de WebSocket
+      log('warn', `Sin conexión con ${url}. Revisa servidor, puerto, ruta y protocolo (ws o wss). Pulsa Desconectar para cancelar.`);
+      avisado = true;
+    }
     setEstado('espera', 'Reconectando…');
   });
 }
 
 function desconectar() {
-  if (!cliente) return;
-
-  cerrando = true;
   log('info', 'Desconectando…');
-  cliente.end(true);
-  cliente = null;
+  cerrarCliente('Desconectado');
+}
 
-  setEstado('off', 'Desconectado');
+function cerrarCliente(textoEstado) {
+  const anterior = cliente;
+  cliente = null;
+  anterior?.end(true);
+
+  setEstado('off', textoEstado);
   botonConectar.disabled = false;
   botonDesconectar.disabled = true;
 }
@@ -284,6 +356,8 @@ function desconectar() {
 // --- Arranque ---------------------------------------------------------------
 
 formulario.addEventListener('submit', conectar);
+formulario.elements.protocol.addEventListener('change', ajustarPuerto);
+formulario.elements.host.addEventListener('change', interpretarServidor);
 botonDesconectar.addEventListener('click', desconectar);
 botonLimpiarGrafica.addEventListener('click', limpiarGrafica);
 botonLimpiarConsola.addEventListener('click', limpiarConsola);

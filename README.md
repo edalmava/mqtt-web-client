@@ -54,30 +54,64 @@ Un número suelto como `23.5` crea una serie llamada `valor` para el tópico rec
 }
 ```
 
-Este mensaje genera dos series, una de temperatura y otra de humedad.
+- Cada campo numérico es una serie, separada por tópico y por `sensor_id`.
+- `sensor_id` (texto o número) y `timestamp` (texto con una fecha, preferiblemente ISO 8601) son opcionales. Sin `timestamp` se usa la hora de llegada.
+- Los puntos se dibujan en orden de llegada.
+- No se grafican los números enviados como texto (`"23.5"` dentro del JSON) ni los objetos anidados.
 
-- `sensor_id` es opcional. Si es una cadena, distingue sensores que publican en el mismo tópico.
-- `timestamp` es opcional. Si contiene una fecha válida en texto, la gráfica muestra la hora local correspondiente. En caso contrario, usa la hora de recepción.
-- Los números entre comillas y los campos anidados no se grafican. Los mensajes sin mediciones válidas se muestran en la consola junto con una advertencia.
+La gráfica conserva los últimos 60 mensajes graficados y la consola las últimas 500 líneas. Una serie sin datos entre esos 60 mensajes se quita de la gráfica.
 
-## Alcance de la versión 1.0.0
+## Probar con Mosquitto en local
 
-- La interfaz permite recibir mensajes con un filtro de suscripción por conexión, incluidos comodines como `+` y `#`. Para publicar se necesita otro cliente.
-- La gráfica conserva los últimos **60 mensajes con datos numéricos** entre todos los sensores. Cada mensaje ocupa una posición, independientemente del tiempo transcurrido entre lecturas.
-- La consola conserva hasta **500 entradas** y muestra los primeros 200 caracteres de cada mensaje recibido. La gráfica procesa el contenido completo.
-- La gráfica y la consola se pueden limpiar por separado. Los datos se mantienen en memoria y se pierden al recargar la página.
+Crea un archivo `mosquitto.conf`:
 
-## Compilación y ejecución en producción
+```conf
+# MQTT por TCP, para publicar desde la terminal
+listener 1883 127.0.0.1
 
-```sh
-pnpm build
-pnpm start
+# MQTT por WebSocket, para el navegador
+listener 9001
+protocol websockets
+
+# Sin autenticación: solo para pruebas
+allow_anonymous true
 ```
 
-Vite genera los archivos estáticos en `dist/`. Express sirve esa carpeta en el puerto indicado por `PORT` o en el 3000 por defecto. Después de modificar el código fuente, vuelve a compilar para actualizar la versión servida.
+Inicia el broker:
 
-## Verificación y pendientes
+```bash
+mosquitto -c mosquitto.conf -v
+```
 
-Se verificaron la compilación y el flujo de conexión, suscripción con comodín, recepción de JSON, actualización de la gráfica y desconexión en Chromium con Mosquitto local sobre `ws` y QoS 0.
+En la aplicación escribe `ws://localhost:9001` en Servidor, `demo/sensores` en Tópico y pulsa **Conectar**. Después publica un mensaje desde otra terminal:
 
-Quedan por validar WSS, autenticación, QoS 1 y 2 y reconexión automática. El repositorio aún no incluye pruebas automatizadas. El comando `pnpm simular` está declarado en `package.json`, pero falta `scripts/simulador.js`.
+```bash
+mosquitto_pub -h 127.0.0.1 -t demo/sensores -m '{"sensor_id":"sala","temperatura":23.5,"humedad":61}'
+```
+
+Las comillas de este comando son para Linux y macOS.
+
+Para exigir usuario y contraseña, crea el archivo de claves:
+
+```bash
+mosquitto_passwd -c claves.txt mi_usuario
+```
+
+y reemplaza `allow_anonymous true` por:
+
+```conf
+allow_anonymous false
+password_file claves.txt
+```
+
+Al publicar, agrega `-u mi_usuario -P mi_clave`. No subas `claves.txt` al repositorio.
+
+## Estructura
+
+```text
+index.html       Formulario, gráfica y consola
+src/main.js      Conexión MQTT y lógica de la interfaz
+src/style.css    Estilos
+server.js        Servidor Express (desarrollo y producción)
+vite.config.js   Configuración de Vite
+```
