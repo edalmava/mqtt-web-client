@@ -45,6 +45,8 @@ mosquitto_pub -h 127.0.0.1 -t demo/sensores/sala -m '{"sensor_id":"sala","temper
 
 La consola debe mostrar el tópico y el JSON. La gráfica debe mostrar un punto de temperatura y otro de humedad. Repite el comando con otros valores para ver cómo se trazan las líneas.
 
+Pulsa **Limpiar** en la gráfica. Comprueba que **Mensajes** y **Series** vuelvan a cero y que **Última recepción** muestre «—». Publica otra vez el mismo JSON sin reconectar. Debes ver un mensaje, dos series y la nueva hora de recepción.
+
 Para comprobar la reconexión, detén el broker con `Ctrl+C`, vuelve a iniciarlo y espera hasta que aparezca **Suscrito** de nuevo. Publica otra medición. Al terminar, pulsa **Desconectar** y detén los procesos de las dos primeras terminales con `Ctrl+C`.
 
 ## Prueba opcional con usuario y contraseña

@@ -50,7 +50,7 @@ El cliente usa MQTT 3.1.1 con sesión limpia. Si pierde la conexión, reintenta 
 
 En escritorio, configura la conexión a la izquierda y consulta la gráfica y la consola a la derecha. En móvil, desplázate hacia abajo para ver los paneles. La cabecera muestra el estado de la conexión.
 
-Los indicadores muestran el total de mensajes recibidos desde que abriste la página, el número de series en la gráfica y la hora local de la última recepción. El total incluye mensajes sin valores numéricos. Limpiar la gráfica conserva el contador y la hora de recepción.
+Los indicadores muestran el total de mensajes recibidos desde que abriste la página o limpiaste la gráfica, el número de series y la hora local de la última recepción. El total incluye mensajes sin valores numéricos. Al pulsar **Limpiar** en la gráfica se borran los puntos y las series, el contador vuelve a cero y la última recepción vuelve a mostrar «—». La suscripción sigue activa.
 
 ## Perfiles de conexión
 

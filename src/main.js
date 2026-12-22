@@ -242,11 +242,16 @@ function agregarPunto(topico, datos) {
 }
 
 function limpiarGrafica() {
+  recibidos = 0;
+  totalMensajes.textContent = '0';
+  ultima.textContent = '—';
   sinDatos.hidden = false;
   series.textContent = '0';
+  grafica.setActiveElements([]);
+  grafica.tooltip.setActiveElements([], { x: 0, y: 0 });
   grafica.data.labels.length = 0;
   grafica.data.datasets.length = 0;
-  grafica.update();
+  grafica.update('none');
 }
 
 // --- Conexión MQTT ----------------------------------------------------------

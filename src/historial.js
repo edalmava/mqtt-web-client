@@ -159,9 +159,8 @@ export function iniciarHistorial() {
     if (!confirm('¿Borrar todos los mensajes guardados de todos los brokers y tópicos?')) return;
     try {
       await escribir(await base, null);
-      pagina = 0;
       filtro.value = '';
-      await mostrar(true);
+      await irA(0);
     } catch {
       error.textContent = 'No se pudo borrar el historial.';
     }
